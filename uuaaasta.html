@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Jõulukaart</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">
+  <style>
+    html, body {
+      margin:0;
+      padding:0;
+      background:#000;
+      height:100%;
+      overflow:hidden; /* väldib scroll-riba, kui skaleeritud kaart natuke üle serva ulatub */
+    }
+
+    /* Wrapper, mis tsentreerib skaleeritud kaardi */
+    #stage-wrapper {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .kaart {
+      position: relative;
+      width: 800px;   /* fikseeritud disainisuurus - EI MUUDA */
+      height: 800px;
+      background: url('Taust.png') no-repeat center center;
+      background-size: cover;
+      transform-origin: center center;
+      flex-shrink: 0;
+    }
+
+    /* Ülemine kalligraafiline tervitus */
+    .joulutervitus {
+      position: absolute;
+      top: 20px; left: 50%;
+      transform: translateX(-50%);
+      font-family: "Great Vibes", "Brush Script MT", "Segoe Script", cursive;
+      font-size: 64px;
+      color: #fff;
+      text-shadow: 0 0 12px rgba(255,215,0,0.9);
+      white-space: nowrap;
+    }
+
+    /* Kerge, kaduv vihje */
+    .vihje {
+      position: absolute;
+      top: 100px; left: 50%;
+      transform: translateX(-50%);
+      font-family: sans-serif;
+      font-size: 18px;
+      color: rgba(255,255,255,0.75);
+      white-space: nowrap;
+      transition: opacity 0.6s ease;
+      pointer-events: none;
+    }
+    .vihje.peidetud { opacity: 0; }
+
+    .star {
+      position: absolute;
+      width: 96px; height: 96px; /* fikseeritud klikiala */
+      background: transparent;
+      cursor: pointer;
+      border-radius: 50%;
+      transition: box-shadow 0.2s ease;
+    }
+    .star:hover {
+      box-shadow: 0 0 14px 4px rgba(255,255,255,0.35);
+    }
+
+    .star.playing {
+      box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.8);
+      animation: pulse 1.6s ease-out infinite;
+    }
+    .star.paused {
+      box-shadow: 0 0 12px 2px rgba(255, 255, 255, 0.5);
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.8); }
+      70% { box-shadow: 0 0 24px 14px rgba(255, 215, 0, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0); }
+    }
+
+    /* Kontakt keskel all */
+    .kontakt {
+      position: absolute;
+      bottom: 20px; left: 50%;
+      transform: translateX(-50%);
+      font-family: sans-serif;
+    }
+    .kontakt a {
+      color: white;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .kontakt a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div id="stage-wrapper">
+    <div class="kaart" id="kaart">
+      <!-- Ülemine tervitus -->
+      <div class="joulutervitus">Head Uut Aaastat!</div>
+      <div class="vihje" id="vihje">✨ Puuduta tähte, et kuulata laulu</div>
+
+      <!-- Täheklikid (fikseeritud px koordinaadid) -->
+      <div class="star" style="top:263px; left:349px;" data-file="Laulud/Laul1.mp3"></div>
+      <div class="star" style="top:325px; left:445px;" data-file="Laulud/Laul2.mp3"></div>
+      <div class="star" style="top:428px; left:447px;" data-file="Laulud/Laul3.mp3"></div>
+      <div class="star" style="top:469px; left:346px;" data-file="Laulud/Laul4.mp3"></div>
+      <div class="star" style="top:422px; left:229px;" data-file="Laulud/Laul5.mp3"></div>
+      <div class="star" style="top:311px; left:251px;" data-file="Laulud/Laul6.mp3"></div>
+      <div class="star" style="top:364px; left:346px;" data-file="Laulud/Laul7.mp3"></div>
+
+      <!-- Kontakt keskel all -->
+      <div class="kontakt">
+        <a href="mailto:info@kahem.info">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="white" viewBox="0 0 24 24">
+            <path d="M2 4h20v16H2V4zm2 2v.511l8 6.4 8-6.4V6H4zm16 12V9.489l-8 6.4-8-6.4V18h16z"/>
+          </svg>
+          info@kahem.info
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <audio id="player" preload="none"></audio>
+  <script>
+    const player = document.getElementById('player');
+    const board = document.getElementById('kaart');
+    const stageWrapper = document.getElementById('stage-wrapper');
+    const vihje = document.getElementById('vihje');
+    let currentStar = null;
+    let currentFile = null;
+
+    // --- Fikseeritud mõõtkava säilitamine igal ekraanil ---
+    // Selle asemel et lasta brauseril kaarti "omal moel" mahutada,
+    // arvutame skaala ise ja rakendame transform: scale().
+    // Nii jäävad tähtede klikialad alati täpselt õigesse kohta,
+    // olenemata brauseri/seadme iseärasustest.
+    function skaleeriKaart() {
+      const varu = 0.96; // väike varu, et miski ei puutuks serva
+      const skaala = Math.min(
+        (window.innerWidth * varu) / 800,
+        (window.innerHeight * varu) / 800
+      );
+      board.style.transform = `scale(${skaala})`;
+    }
+    window.addEventListener('resize', skaleeriKaart);
+    window.addEventListener('orientationchange', skaleeriKaart);
+    skaleeriKaart();
+
+    function peidaVihje() {
+      vihje.classList.add('peidetud');
+    }
+
+    function taastaTaht(star) {
+      star.classList.remove('playing', 'paused');
+    }
+
+    board.addEventListener('click', (e) => {
+      const star = e.target.closest('.star');
+      if (!star) return;
+
+      peidaVihje();
+
+      const file = star.dataset.file;
+
+      // Sama täht uuesti - paus/jätka
+      if (currentStar === star && currentFile === file) {
+        if (player.paused) {
+          player.play().catch(() => {});
+          star.classList.remove('paused');
+          star.classList.add('playing');
+        } else {
+          player.pause();
+          star.classList.remove('playing');
+          star.classList.add('paused');
+        }
+        return;
+      }
+
+      // Vahetame lugu - peatame eelmise korrektselt enne uue laadimist,
+      // et üleminek ei oleks järsk/konarlik
+      if (currentStar) taastaTaht(currentStar);
+      player.pause();
+
+      currentStar = star;
+      currentFile = file;
+      player.src = file;
+
+      // Ootame, kuni fail on tegelikult laaditud, enne kui currentTime
+      // ja play() käivitame - vanemates brauserites väldib see tõmblusi/vigu
+      const alustaMangimist = () => {
+        player.currentTime = 0;
+        player.play().then(() => {
+          star.classList.add('playing');
+          star.classList.remove('paused');
+        }).catch(() => {
+          // Autoplay blokeeritud vms - jätame tähe neutraalseks
+          taastaTaht(star);
+        });
+      };
+
+      player.addEventListener('loadedmetadata', alustaMangimist, { once: true });
+      player.load();
+    });
+
+    player.addEventListener('ended', () => {
+      if (currentStar) taastaTaht(currentStar);
+      currentStar = null;
+      currentFile = null;
+    });
+
+    // Kui fail puudub / on katki - ei jää täht "igavesti mängima"
+    player.addEventListener('error', () => {
+      if (currentStar) taastaTaht(currentStar);
+      currentStar = null;
+      currentFile = null;
+    });
+  </script>
+</body>
+</html>
